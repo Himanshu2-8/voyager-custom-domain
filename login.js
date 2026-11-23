@@ -86,7 +86,7 @@ function getLoginRequest() {
   // Allow the Voyager production deep-link OR a local HTTP callback used as
   // a development fallback.
   const isDeepLink =
-    callbackUrl.protocol === 'navic:' &&
+    callbackUrl.protocol === 'irixhdr:' &&
     callbackUrl.hostname === 'auth' &&
     callbackUrl.pathname === '/callback'
 
