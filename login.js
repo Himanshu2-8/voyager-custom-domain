@@ -256,10 +256,85 @@ async function startGithubLogin() {
   }
 }
 
+async function startHfLogin() {
+  if (!hfLoginButton) return
+  hfLoginButton.disabled = true
+  showMessage('Opening Hugging Face sign-in...', false)
+
+  try {
+    const { redirectUri, state, isDeepLink } = getLoginRequest()
+
+    const result = await signInWithPopup(auth, hfProvider)
+    const providerCredential = OAuthProvider.credentialFromResult(result)
+
+    if (!providerCredential) {
+      throw new Error('Hugging Face did not return a provider credential.')
+    }
+
+    if (!providerCredential.idToken && !providerCredential.accessToken) {
+      throw new Error('Hugging Face returned no usable credential.')
+    }
+
+    showMessage('Login successful. Returning to Voyager...', false)
+
+    const fields = {
+      provider: 'huggingface',
+      state,
+      idToken: providerCredential.idToken || '',
+      accessToken: providerCredential.accessToken || ''
+    }
+
+    if (isDeepLink) {
+      const callbackUrl = new URL(redirectUri)
+
+      for (const [name, value] of Object.entries(fields)) {
+        callbackUrl.searchParams.set(name, value)
+      }
+
+      window.location.assign(callbackUrl.toString())
+      return
+    }
+
+    const callbackForm = document.createElement('form')
+    callbackForm.method = 'POST'
+    callbackForm.action = redirectUri
+    callbackForm.style.display = 'none'
+
+    for (const [name, value] of Object.entries(fields)) {
+      const input = document.createElement('input')
+      input.type = 'hidden'
+      input.name = name
+      input.value = value
+      callbackForm.appendChild(input)
+    }
+
+    document.body.appendChild(callbackForm)
+    callbackForm.submit()
+  } catch (error) {
+    console.error('Hosted Hugging Face login failed:', error)
+
+    if (error.code === 'auth/popup-closed-by-user') {
+      showMessage('The Hugging Face sign-in window was closed.')
+    } else if (error.code === 'auth/popup-blocked') {
+      showMessage('The browser blocked the Hugging Face sign-in popup.')
+    } else if (error.code === 'auth/unauthorized-domain') {
+      showMessage('This login page domain is not authorized in Firebase.')
+    } else {
+      showMessage(error.message || 'Unable to sign in with Hugging Face.')
+    }
+
+    hfLoginButton.disabled = false
+  }
+}
+
 googleLoginButton.addEventListener('click', () => {
   void startGoogleLogin()
 })
 
 githubLoginButton.addEventListener('click', () => {
   void startGithubLogin()
+})
+
+hfLoginButton?.addEventListener('click', () => {
+  void startHfLogin()
 })
