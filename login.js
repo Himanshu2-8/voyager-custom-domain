@@ -5,8 +5,7 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signOut,
-  onAuthStateChanged,
-  GithubAuthProvider,
+  onAuthStateChanged
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js'
 
 const firebaseConfig = {
@@ -25,14 +24,12 @@ const auth = initializeAuth(app, {
   popupRedirectResolver: browserPopupRedirectResolver
 })
 const googleProvider = new GoogleAuthProvider()
-const githubProvider = new GithubAuthProvider();
 
 googleProvider.setCustomParameters({
   prompt: 'select_account'
 })
 
 const googleLoginButton = document.querySelector('#google-login')
-const githubLoginButton = document.querySelector('#github-login');
 const messageElement = document.querySelector('#message')
 const logoutButton = document.querySelector('#logout')
 
@@ -43,7 +40,6 @@ logoutButton.addEventListener('click', async () => {
     await signOut(auth)
     showMessage('You have been logged out.', false)
     googleLoginButton.hidden = false
-    githubLoginButton.hidden = false
     logoutButton.hidden = true
   } catch (error) {
     console.error('Hosted logout failed:', error)
@@ -56,12 +52,10 @@ logoutButton.addEventListener('click', async () => {
 onAuthStateChanged(auth, (user) => {
   if (user) {
     googleLoginButton.hidden = true
-    githubLoginButton.hidden = true
     logoutButton.hidden = false
     showMessage(`Signed in as ${user.email || user.displayName || 'User'}`, false)
   } else {
     googleLoginButton.hidden = false
-    githubLoginButton.hidden = false
     logoutButton.hidden = true
   }
 })
@@ -78,12 +72,12 @@ function getLoginRequest() {
   const state = searchParams.get('state')
 
   if (!redirectUri || !state) {
-    throw new Error('This login page was not opened by Voyager.')
+    throw new Error('This login page was not opened by Navic.')
   }
 
   const callbackUrl = new URL(redirectUri)
 
-  // Allow the Voyager production deep-link OR a local HTTP callback used as
+  // Allow the Navic production deep-link OR a local HTTP callback used as
   // a development fallback.
   const isDeepLink =
     callbackUrl.protocol === 'navic:' &&
@@ -96,7 +90,7 @@ function getLoginRequest() {
     callbackUrl.pathname === '/callback'
 
   if (!isDeepLink && !isLocalhost) {
-    throw new Error('Invalid Voyager callback URL.')
+    throw new Error('Invalid Navic callback URL.')
   }
 
   if (state.length < 32 || state.length > 256) {
@@ -128,7 +122,7 @@ async function startGoogleLogin() {
       throw new Error('Google returned no usable credential.')
     }
 
-    showMessage('Login successful. Returning to Voyager...', false)
+    showMessage('Login successful. Returning to Navic...', false)
 
     const fields = {
       provider: 'google',
@@ -182,28 +176,29 @@ async function startGoogleLogin() {
   }
 }
 
-async function startGithubLogin() {
-  githubLoginButton.disabled = true
-  showMessage('Opening GitHub sign-in...', false)
+async function startHfLogin() {
+  if (!hfLoginButton) return
+  hfLoginButton.disabled = true
+  showMessage('Opening Hugging Face sign-in...', false)
 
   try {
     const { redirectUri, state, isDeepLink } = getLoginRequest()
 
-    const result = await signInWithPopup(auth, githubProvider)
-    const providerCredential = GithubAuthProvider.credentialFromResult(result)
+    const result = await signInWithPopup(auth, hfProvider)
+    const providerCredential = OAuthProvider.credentialFromResult(result)
 
     if (!providerCredential) {
-      throw new Error('GitHub did not return a provider credential.')
+      throw new Error('Hugging Face did not return a provider credential.')
     }
 
     if (!providerCredential.idToken && !providerCredential.accessToken) {
-      throw new Error('GitHub returned no usable credential.')
+      throw new Error('Hugging Face returned no usable credential.')
     }
 
-    showMessage('Login successful. Returning to Voyager...', false)
+    showMessage('Login successful. Returning to Navic...', false)
 
     const fields = {
-      provider: 'github',
+      provider: 'huggingface',
       state,
       idToken: providerCredential.idToken || '',
       accessToken: providerCredential.accessToken || ''
@@ -220,8 +215,6 @@ async function startGithubLogin() {
       return
     }
 
-    // Submit credentials in the POST body instead of putting them in the URL.
-    // A native form submission avoids CORS/preflight issues with localhost.
     const callbackForm = document.createElement('form')
     callbackForm.method = 'POST'
     callbackForm.action = redirectUri
@@ -238,21 +231,19 @@ async function startGithubLogin() {
     document.body.appendChild(callbackForm)
     callbackForm.submit()
   } catch (error) {
-    console.error('Hosted GitHub login failed:', error)
+    console.error('Hosted Hugging Face login failed:', error)
 
     if (error.code === 'auth/popup-closed-by-user') {
-      showMessage('The GitHub sign-in window was closed.')
+      showMessage('The Hugging Face sign-in window was closed.')
     } else if (error.code === 'auth/popup-blocked') {
-      showMessage('The browser blocked the GitHub sign-in popup.')
+      showMessage('The browser blocked the Hugging Face sign-in popup.')
     } else if (error.code === 'auth/unauthorized-domain') {
       showMessage('This login page domain is not authorized in Firebase.')
-    } else if (error.code === 'auth/account-exists-with-different-credential') {
-      showMessage('An account already exists with this email using a different sign-in method.')
     } else {
-      showMessage(error.message || 'Unable to sign in with GitHub.')
+      showMessage(error.message || 'Unable to sign in with Hugging Face.')
     }
 
-    githubLoginButton.disabled = false
+    hfLoginButton.disabled = false
   }
 }
 
@@ -260,6 +251,6 @@ googleLoginButton.addEventListener('click', () => {
   void startGoogleLogin()
 })
 
-githubLoginButton.addEventListener('click', () => {
-  void startGithubLogin()
+hfLoginButton?.addEventListener('click', () => {
+  void startHfLogin()
 })
