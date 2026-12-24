@@ -1,10 +1,11 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js'
 import {
   initializeAuth,
-  inMemoryPersistence,
+  browserSessionPersistence,
   browserPopupRedirectResolver,
   GoogleAuthProvider,
-  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   onAuthStateChanged
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js'
@@ -21,10 +22,12 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig)
 const auth = initializeAuth(app, {
-  persistence: inMemoryPersistence,
+  persistence: browserSessionPersistence,
   popupRedirectResolver: browserPopupRedirectResolver
 })
 const googleProvider = new GoogleAuthProvider()
+
+const LOGIN_REQUEST_KEY = 'navic_login_request'
 
 googleProvider.setCustomParameters({
   prompt: 'select_account'
@@ -105,69 +108,75 @@ function getLoginRequest() {
   }
 }
 
-async function startGoogleLogin() {
-  googleLoginButton.disabled = true
-  showMessage('Opening Google sign-in...', false)
+function sendLoginCallback(result, request) {
+  const { redirectUri, state, isDeepLink } = request
+  const providerCredential = GoogleAuthProvider.credentialFromResult(result)
 
-  try {
-    const { redirectUri, state, isDeepLink } = getLoginRequest()
+  if (!providerCredential) {
+    throw new Error('Google did not return a provider credential.')
+  }
 
-    const result = await signInWithPopup(auth, googleProvider)
-    const providerCredential = GoogleAuthProvider.credentialFromResult(result)
+  if (!providerCredential.idToken && !providerCredential.accessToken) {
+    throw new Error('Google returned no usable credential.')
+  }
 
-    if (!providerCredential) {
-      throw new Error('Google did not return a provider credential.')
-    }
+  showMessage('Login successful. Returning to Navic...', false)
 
-    if (!providerCredential.idToken && !providerCredential.accessToken) {
-      throw new Error('Google returned no usable credential.')
-    }
+  const fields = {
+    provider: 'google',
+    state,
+    idToken: providerCredential.idToken || '',
+    accessToken: providerCredential.accessToken || ''
+  }
 
-    showMessage('Login successful. Returning to Navic...', false)
-
-    const fields = {
-      provider: 'google',
-      state,
-      idToken: providerCredential.idToken || '',
-      accessToken: providerCredential.accessToken || ''
-    }
-
-    if (isDeepLink) {
-      const callbackUrl = new URL(redirectUri)
-
-      for (const [name, value] of Object.entries(fields)) {
-        callbackUrl.searchParams.set(name, value)
-      }
-
-      window.location.assign(callbackUrl.toString())
-      return
-    }
-
-    // Submit credentials in the POST body instead of putting them in the URL.
-    // A native form submission avoids CORS/preflight issues with localhost.
-    const callbackForm = document.createElement('form')
-    callbackForm.method = 'POST'
-    callbackForm.action = redirectUri
-    callbackForm.style.display = 'none'
+  if (isDeepLink) {
+    const callbackUrl = new URL(redirectUri)
 
     for (const [name, value] of Object.entries(fields)) {
-      const input = document.createElement('input')
-      input.type = 'hidden'
-      input.name = name
-      input.value = value
-      callbackForm.appendChild(input)
+      callbackUrl.searchParams.set(name, value)
     }
 
-    document.body.appendChild(callbackForm)
-    callbackForm.submit()
-  } catch (error) {
-    console.error('Hosted Google login failed:', error)
+    window.location.assign(callbackUrl.toString())
+    return
+  }
 
-    if (error.code === 'auth/popup-closed-by-user') {
-      showMessage('The Google sign-in window was closed.')
-    } else if (error.code === 'auth/popup-blocked') {
-      showMessage('The browser blocked the Google sign-in popup.')
-    } else if (error.code === 'auth/unauthorized-domain') {
+  // Submit credentials in the POST body instead of putting them in the URL.
+  // A native form submission avoids CORS/preflight issues with localhost.
+  const callbackForm = document.createElement('form')
+  callbackForm.method = 'POST'
+  callbackForm.action = redirectUri
+  callbackForm.style.display = 'none'
+
+  for (const [name, value] of Object.entries(fields)) {
+    const input = document.createElement('input')
+    input.type = 'hidden'
+    input.name = name
+    input.value = value
+    callbackForm.appendChild(input)
+  }
+
+  document.body.appendChild(callbackForm)
+  callbackForm.submit()
+}
+
+async function handleRedirectReturn() {
+  try {
+    const result = await getRedirectResult(auth)
+    if (!result) return
+
+    const saved = sessionStorage.getItem(LOGIN_REQUEST_KEY)
+    sessionStorage.removeItem(LOGIN_REQUEST_KEY)
+
+    if (!saved) {
+      throw new Error('Missing Navic login request. Please restart login from the app.')
+    }
+
+    sendLoginCallback(result, JSON.parse(saved))
+  } catch (error) {
+    console.error('Hosted Google redirect failed:', error)
+    sessionStorage.removeItem(LOGIN_REQUEST_KEY)
+
+    if (error.code === 'auth/unauthorized-domain') {
       showMessage('This login page domain is not authorized in Firebase.')
     } else {
       showMessage(error.message || 'Unable to sign in with Google.')
@@ -176,6 +185,31 @@ async function startGoogleLogin() {
     googleLoginButton.disabled = false
   }
 }
+
+async function startGoogleLogin() {
+  googleLoginButton.disabled = true
+  showMessage('Redirecting to Google sign-in...', false)
+
+  try {
+    const request = getLoginRequest()
+    sessionStorage.setItem(LOGIN_REQUEST_KEY, JSON.stringify(request))
+
+    await signInWithRedirect(auth, googleProvider)
+  } catch (error) {
+    console.error('Hosted Google login failed:', error)
+    sessionStorage.removeItem(LOGIN_REQUEST_KEY)
+
+    if (error.code === 'auth/unauthorized-domain') {
+      showMessage('This login page domain is not authorized in Firebase.')
+    } else {
+      showMessage(error.message || 'Unable to sign in with Google.')
+    }
+
+    googleLoginButton.disabled = false
+  }
+}
+
+void handleRedirectReturn()
 
 googleLoginButton.addEventListener('click', () => {
   void startGoogleLogin()
